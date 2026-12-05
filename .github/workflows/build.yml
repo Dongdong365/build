@@ -1,0 +1,62 @@
+name: build
+on:
+  workflow_dispatch:
+  push:
+    paths-ignore:
+      - '.github/**'
+      - '*.md'
+  pull_request:
+    paths-ignore:
+      - '.github/**'
+      - '*.md'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v3
+        with:
+          cache-read-only: false
+          gradle‑home‑cache‑cleanup: false
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x ./gradlew
+
+      - name: Compile & Assemble (skip unit test, only build jars)
+        run: ./gradlew assemble
+
+      - name: Debug - print project directory structure
+        run: tree -L 3
+
+      - name: List Server‑All build libs
+        run: ls -la Server-All/build/libs
+
+      - name: Select largest shadow fat‑jar (stable find implementation)
+        id: jarfile
+        run: |
+          JAR_DIR="Server-All/build/libs"
+          # find: 获取文件大小 + 文件路径，按大小降序，取第一条
+          JAR_FILE=$(find "${JAR_DIR}" -maxdepth 1 -type f -name "*.jar" -printf "%s %p\n" | sort -nr | head -n1 | cut -d' ' -f2-)
+          
+          if [[ -z "${JAR_FILE}" || ! -f "${JAR_FILE}" ]]; then
+            echo "ERROR: Can NOT find any jar file in ${JAR_DIR}"
+            exit 1
+          fi
+
+          echo "jar=${JAR_FILE}" >> $GITHUB_OUTPUT
+          echo "Selected fat jar -> ${JAR_FILE}"
+
+      - name: Upload built fat‑jar artifact (raw file, no zip)
+        uses: actions/upload-artifact@v7
+        with:
+          path: ${{ steps.jarfile.outputs.jar }}
+          archive: false
+          retention-days: 30 # 制品保存30天，按需调整
